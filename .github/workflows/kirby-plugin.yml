@@ -55,7 +55,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: grommasdietz/.github/actions/setup@v1
+      - uses: grommasdietz/.github/actions/setup@1cfdd513219ff47c1b54080a94ce820838319219
         with:
           php: ${{ inputs.php }}
           extensions: ${{ inputs.extensions }}
@@ -67,7 +67,7 @@ jobs:
       - name: pnpm verify
         if: hashFiles('package.json') != ''
         run: pnpm verify
-      - uses: grommasdietz/.github/actions/commitlint@v1
+      - uses: grommasdietz/.github/actions/commitlint@1cfdd513219ff47c1b54080a94ce820838319219
         if: hashFiles('package.json') != ''
       - name: Validate workflows
         run: docker run --rm --network none --volume "$PWD:/repo:ro" --workdir /repo rhysd/actionlint:1.7.12 -color
@@ -100,7 +100,7 @@ jobs:
           ref: ${{ matrix.ref || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: grommasdietz/.github/actions/setup@v1
+      - uses: grommasdietz/.github/actions/setup@1cfdd513219ff47c1b54080a94ce820838319219
         with:
           php: ${{ matrix.php }}
           extensions: ${{ inputs.extensions }}
@@ -148,7 +148,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           token: ${{ steps.app.outputs.token || github.token }}
-      - uses: grommasdietz/.github/actions/setup@v1
+      - uses: grommasdietz/.github/actions/setup@1cfdd513219ff47c1b54080a94ce820838319219
         with:
           php: ${{ inputs.php }}
           composer: none
@@ -172,6 +172,6 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: grommasdietz/.github/actions/dependabot-merge@v1
+      - uses: grommasdietz/.github/actions/dependabot-merge@1cfdd513219ff47c1b54080a94ce820838319219
         with:
           minor: ${{ inputs.dependabot-minor }}
