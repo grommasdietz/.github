@@ -98,4 +98,4 @@ With `HEAD`, the rule checks working changes and new files in the supplied paths
 
 ## Changing these workflows
 
-Callers use the moving `v1` tag. Run `actionlint` and Prettier before pushing, test changes from a branch in one caller with `@<branch>`, then move the tag with `git tag -f v1 && git push -f origin v1`. Breaking input changes get a new major tag.
+Callers use the moving `v1` tag. The workflows pin the actions of this repository by commit, so a change to an action takes effect with a second commit that updates its pins. Run `actionlint` and Prettier before pushing, test changes from a branch in one caller with `@<branch>`, then move the tag with `git tag -f v1 && git push -f origin v1`. Breaking input changes get a new major tag.

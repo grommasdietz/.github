@@ -41,4 +41,4 @@ runs:
         fi
         gh pr merge "$PR" --squash --match-head-commit "$HEAD"
         workflow="${GITHUB_WORKFLOW_REF#*/.github/workflows/}"
-        gh workflow run "${workflow%%@*}" --ref "$BRANCH"
+        gh workflow run "${workflow%%@*}" --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
