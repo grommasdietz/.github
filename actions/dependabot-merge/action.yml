@@ -2,30 +2,71 @@ name: Merge verified Dependabot update
 description: >-
   Squash-merge a Dependabot pull request after its checks passed in the same run. Majors, pre-1.0 minors
   and pre-releases stay manual. The merge commit is verified again by dispatching the caller workflow on
-  the default branch, because merges made with the workflow token do not trigger push runs.
+  the default branch, because merges made with the workflow token do not trigger push runs. Files that the
+  verification regenerated are committed to the pull request first.
 
 inputs:
   minor:
     description: Also merge minor updates of stable packages
     default: 'true'
+  regenerated:
+    description: Whether the run uploaded regenerated files as the artifact regenerated-files
+    default: 'false'
 
 runs:
   using: composite
   steps:
     - id: metadata
+      if: github.event_name == 'pull_request'
       uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3
 
+    # The merge commit that was verified, so the patch applies even when the default branch has moved on.
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      if: github.event_name == 'pull_request' && inputs.regenerated == 'true'
+      with:
+        fetch-depth: 0
+
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      if: github.event_name == 'pull_request' && inputs.regenerated == 'true'
+      with:
+        name: regenerated-files
+        path: ${{ runner.temp }}/regenerated-files
+
+    - id: commit
+      name: Commit the regenerated files
+      if: github.event_name == 'pull_request' && inputs.regenerated == 'true'
+      shell: bash
+      env:
+        HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      run: |
+        # The patch comes from a job that ran dependency code, so only generated files are accepted.
+        git apply --index --include='index.js' --include='index.css' --include='assets/*' \
+          --include='generated-assets.json' --include='THIRD_PARTY_NOTICES.md' \
+          "$RUNNER_TEMP/regenerated-files/regenerated.patch"
+        git config user.name 'github-actions[bot]'
+        git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+        # With this marker, Dependabot may still rebase the pull request.
+        git commit --quiet -m 'build: regenerate committed files' -m '[dependabot skip]'
+        git push --quiet origin "HEAD:refs/heads/$HEAD_REF"
+        echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
     - name: Merge patch and stable minor updates
+      if: github.event_name == 'pull_request'
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         PR: ${{ github.event.pull_request.html_url }}
-        HEAD: ${{ github.event.pull_request.head.sha }}
+        HEAD: ${{ steps.commit.outputs.head || github.event.pull_request.head.sha }}
+        HEAD_REF: ${{ github.event.pull_request.head.ref }}
         BRANCH: ${{ github.event.repository.default_branch }}
         UPDATE: ${{ steps.metadata.outputs.update-type }}
         DEPENDENCIES: ${{ steps.metadata.outputs.updated-dependencies-json }}
         MINOR: ${{ inputs.minor }}
+        REGENERATED: ${{ inputs.regenerated }}
       run: |
+        workflow="${GITHUB_WORKFLOW_REF#*/.github/workflows/}"
+        verify() { gh workflow run "${workflow%%@*}" --repo "$GITHUB_REPOSITORY" --ref "$1"; }
+
         manual=$(jq -r '[.[] | select(
             (.newVersion // "" | test("-")) or
             (.updateType == "version-update:semver-minor" and (.prevVersion // "0" | test("^v?0\\.")))
@@ -37,8 +78,47 @@ runs:
         esac
         if [ "$manual" != 0 ]; then
           echo "::notice::$UPDATE needs a manual review."
+          # The new commit has no checks yet.
+          if [ "$REGENERATED" = true ]; then verify "$HEAD_REF"; fi
           exit 0
         fi
+
+        if [ "$REGENERATED" = true ]; then
+          # GitHub needs a moment to evaluate the new commit.
+          for _ in {1..20}; do
+            state=$(gh pr view "$PR" --json headRefOid,mergeStateStatus \
+              --jq 'select(.headRefOid == env.HEAD) | .mergeStateStatus')
+            [ "${state:-UNKNOWN}" = UNKNOWN ] || break
+            sleep 3
+          done
+          if [ "$state" = BLOCKED ]; then
+            # Required checks have to pass on the new commit, then GitHub merges it.
+            gh pr merge "$PR" --squash --auto --match-head-commit "$HEAD"
+            verify "$HEAD_REF"
+            exit 0
+          fi
+        fi
         gh pr merge "$PR" --squash --match-head-commit "$HEAD"
+        verify "$BRANCH"
+
+    - name: Verify the default branch after an automatic merge
+      if: github.event_name == 'workflow_dispatch'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        BRANCH: ${{ github.event.repository.default_branch }}
+      run: |
         workflow="${GITHUB_WORKFLOW_REF#*/.github/workflows/}"
-        gh workflow run "${workflow%%@*}" --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+        for _ in {1..24}; do
+          state=$(gh pr view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json state,autoMergeRequest \
+            --jq 'if .state == "OPEN" and .autoMergeRequest then "WAITING" else .state end')
+          case "$state" in
+            MERGED)
+              gh workflow run "${workflow%%@*}" --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+              exit 0
+              ;;
+            WAITING) sleep 5 ;;
+            *) exit 0 ;;
+          esac
+        done
+        echo "::warning::GitHub has not merged the pull request yet. Run the workflow on $BRANCH after the merge."

@@ -84,6 +84,7 @@ The `bundle` output is true after the `deploy-htdocs` upload succeeds. The websi
 - **Conventional Commits:** pull request titles and new commits are linted with the repository's commitlint configuration. Dependabot is exempt.
 - **Workflows:** Actionlint validates every workflow.
 - **Dependabot:** after all checks pass in the same run, patch updates and minor updates of stable packages are squash-merged. Majors, pre-1.0 minors and pre-releases stay open for review. Set `dependabot-minor: false` to merge only patches automatically. The default branch is then verified again by dispatching the caller workflow, which needs a `workflow_dispatch` trigger.
+- **Generated files:** Dependabot can't run a build, so an update of `kirbyup` leaves the committed Panel bundle stale. For Dependabot pull requests in plugins, the Verify job runs `pnpm run build` and `composer notices:generate` first and tests the result. The merge job then commits changes in `index.js`, `index.css`, `assets/`, `generated-assets.json` and `THIRD_PARTY_NOTICES.md` to the pull request, and ignores every other file. Where branch rules require checks, they run once more on that commit and GitHub merges it when they pass. That needs auto-merge in the repository settings.
 - **Private packages:** `secrets.GH_COMPOSER_TOKEN` authenticates private Composer packages. Add it as an Actions secret and as a Dependabot secret.
 
 ## Review documentation changes

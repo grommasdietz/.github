@@ -47,6 +47,8 @@ jobs:
     name: Verify
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      regenerated: ${{ steps.regenerate.outputs.regenerated }}
     concurrency:
       group: verify-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -62,6 +64,37 @@ jobs:
           browsers: ${{ inputs.browsers }}
           apt: ${{ inputs.apt }}
           composer-token: ${{ secrets.GH_COMPOSER_TOKEN }}
+      # Dependabot cannot run a build. The checks below test the files regenerated here, and only the
+      # merge job, which runs no dependency code, may write them to the pull request.
+      - name: Regenerate committed files
+        id: regenerate
+        if: >-
+          github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' &&
+          github.event.pull_request.user.login == 'dependabot[bot]' && hashFiles('package.json') != ''
+        env:
+          PATCH: ${{ runner.temp }}/regenerated.patch
+        run: |
+          pnpm run --if-present build
+          if jq -e '.scripts["notices:generate"]' composer.json > /dev/null; then
+            composer run-script notices:generate
+          fi
+          export GIT_INDEX_FILE="$RUNNER_TEMP/regenerate.index"
+          git read-tree HEAD
+          git add --all
+          git diff --cached --binary HEAD -- \
+            index.js index.css assets generated-assets.json THIRD_PARTY_NOTICES.md > "$PATCH"
+          if [ -s "$PATCH" ]; then
+            git apply --stat "$PATCH"
+            echo "regenerated=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Hand the regenerated files to the merge job
+        if: steps.regenerate.outputs.regenerated == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: regenerated-files
+          path: ${{ runner.temp }}/regenerated.patch
+          if-no-files-found: error
+          retention-days: 1
       - name: composer verify
         run: composer verify
       - name: pnpm verify
@@ -163,8 +196,9 @@ jobs:
     if: >-
       !cancelled() && needs.verify.result == 'success' &&
       contains(fromJSON('["success", "skipped"]'), needs.compatibility.result) &&
-      github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.user.login == 'dependabot[bot]'
+      ((github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]') ||
+      (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/dependabot/')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -175,3 +209,4 @@ jobs:
       - uses: grommasdietz/.github/actions/dependabot-merge@765303529d186f9c01d2d4881eb7a85b8ec2d398
         with:
           minor: ${{ inputs.dependabot-minor }}
+          regenerated: ${{ needs.verify.outputs.regenerated }}
