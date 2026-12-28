@@ -57,20 +57,24 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: grommasdietz/.github/actions/setup@c360360b31b39edd146019809d94eaeec5bc66b3
+      - uses: grommasdietz/.github/actions/setup@765303529d186f9c01d2d4881eb7a85b8ec2d398
         with:
           php: ${{ inputs.php }}
           extensions: ${{ inputs.extensions }}
           browsers: ${{ inputs.browsers }}
           apt: ${{ inputs.apt }}
           composer-token: ${{ secrets.GH_COMPOSER_TOKEN }}
-      # Dependabot cannot run a build. The checks below test the files regenerated here, and only the
-      # merge job, which runs no dependency code, may write them to the pull request.
+      # Dependabot cannot run a build. The checks test the files regenerated here, in its pull requests
+      # and again on the default branch, where the next job commits them. Other changes stay strict.
       - name: Regenerate committed files
         id: regenerate
         if: >-
-          github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' &&
-          github.event.pull_request.user.login == 'dependabot[bot]' && hashFiles('package.json') != ''
+          hashFiles('package.json') != '' && (
+          (github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' &&
+          github.event.pull_request.user.login == 'dependabot[bot]') ||
+          (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+          (github.actor == 'github-actions[bot]' ||
+          contains(github.event.commits.*.author.username, 'dependabot[bot]'))))
         env:
           PATCH: ${{ runner.temp }}/regenerated.patch
         run: |
@@ -87,8 +91,8 @@ jobs:
             git apply --stat "$PATCH"
             echo "regenerated=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Hand the regenerated files to the merge job
-        if: steps.regenerate.outputs.regenerated == 'true'
+      - name: Keep the regenerated files
+        if: steps.regenerate.outputs.regenerated == 'true' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: regenerated-files
@@ -100,7 +104,7 @@ jobs:
       - name: pnpm verify
         if: hashFiles('package.json') != ''
         run: pnpm verify
-      - uses: grommasdietz/.github/actions/commitlint@c360360b31b39edd146019809d94eaeec5bc66b3
+      - uses: grommasdietz/.github/actions/commitlint@765303529d186f9c01d2d4881eb7a85b8ec2d398
         if: hashFiles('package.json') != ''
       - name: Validate workflows
         run: docker run --rm --network none --volume "$PWD:/repo:ro" --workdir /repo rhysd/actionlint:1.7.12 -color
@@ -133,7 +137,7 @@ jobs:
           ref: ${{ matrix.ref || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: grommasdietz/.github/actions/setup@c360360b31b39edd146019809d94eaeec5bc66b3
+      - uses: grommasdietz/.github/actions/setup@765303529d186f9c01d2d4881eb7a85b8ec2d398
         with:
           php: ${{ matrix.php }}
           extensions: ${{ inputs.extensions }}
@@ -148,12 +152,61 @@ jobs:
           COMMAND: ${{ matrix.command || inputs.compatibility-command }}
         run: bash -euo pipefail -c "$COMMAND"
 
+  regenerate:
+    name: Commit regenerated files
+    needs: [verify, compatibility]
+    if: >-
+      !cancelled() && needs.verify.result == 'success' && needs.verify.outputs.regenerated == 'true' &&
+      contains(fromJSON('["success", "skipped"]'), needs.compatibility.result) &&
+      github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      committed: ${{ steps.commit.outputs.committed }}
+    steps:
+      - name: Create release app token
+        id: app
+        if: vars.GD_RELEASE_BOT_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ vars.GD_RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.GD_RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          token: ${{ steps.app.outputs.token || github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: regenerated-files
+          path: ${{ runner.temp }}
+      - name: Commit the regenerated files
+        id: commit
+        run: |
+          head=$(git rev-parse HEAD)
+          # The patch comes from a job that ran dependency code, so only generated files are accepted.
+          if ! git apply --index --include='index.js' --include='index.css' --include='assets/*' \
+            --include='generated-assets.json' --include='THIRD_PARTY_NOTICES.md' \
+            "$RUNNER_TEMP/regenerated.patch"; then
+            echo "::warning::The files have changed on the default branch in the meantime. Rebuild them there."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit --quiet -m 'build: regenerate committed files [skip ci]'
+          git push --quiet origin HEAD
+          # A release includes the new commit only when everything before it was verified in this run.
+          if [ "$head" = "$GITHUB_SHA" ]; then echo "committed=true" >> "$GITHUB_OUTPUT"; fi
+
   release:
     name: Release
-    needs: [verify, compatibility]
+    needs: [verify, compatibility, regenerate]
     if: >-
       !cancelled() && inputs.release && needs.verify.result == 'success' &&
       contains(fromJSON('["success", "skipped"]'), needs.compatibility.result) &&
+      contains(fromJSON('["success", "skipped"]'), needs.regenerate.result) &&
       contains(fromJSON('["push", "workflow_dispatch"]'), github.event_name) &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
@@ -178,10 +231,11 @@ jobs:
           permission-pull-requests: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ needs.regenerate.outputs.committed && github.event.repository.default_branch || '' }}
           fetch-depth: 0
           persist-credentials: false
           token: ${{ steps.app.outputs.token || github.token }}
-      - uses: grommasdietz/.github/actions/setup@c360360b31b39edd146019809d94eaeec5bc66b3
+      - uses: grommasdietz/.github/actions/setup@765303529d186f9c01d2d4881eb7a85b8ec2d398
         with:
           php: ${{ inputs.php }}
           composer: none
@@ -196,9 +250,8 @@ jobs:
     if: >-
       !cancelled() && needs.verify.result == 'success' &&
       contains(fromJSON('["success", "skipped"]'), needs.compatibility.result) &&
-      ((github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.user.login == 'dependabot[bot]') ||
-      (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/dependabot/')))
+      github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -206,7 +259,6 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: grommasdietz/.github/actions/dependabot-merge@c360360b31b39edd146019809d94eaeec5bc66b3
+      - uses: grommasdietz/.github/actions/dependabot-merge@765303529d186f9c01d2d4881eb7a85b8ec2d398
         with:
           minor: ${{ inputs.dependabot-minor }}
-          regenerated: ${{ needs.verify.outputs.regenerated }}
