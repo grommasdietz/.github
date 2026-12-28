@@ -70,8 +70,7 @@ jobs:
         id: regenerate
         if: >-
           hashFiles('package.json') != '' && (
-          (github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' &&
-          github.event.pull_request.user.login == 'dependabot[bot]') ||
+          github.event.pull_request.user.login == 'dependabot[bot]' ||
           (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
           (github.actor == 'github-actions[bot]' ||
           contains(github.event.commits.*.author.username, 'dependabot[bot]'))))
