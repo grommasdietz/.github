@@ -1,19 +1,21 @@
 name: Kirby site
 
 # Shared CI for grommasdietz Kirby websites. `pnpm verify` and `composer verify` define the checks.
-# On the default branch it can also build the deploy bundle that grommasdietz/kirby-deploy stages.
+# On the default branch it can also build the deploy bundle that `.github/deploy.sh` of the website brings to staging.
+# The PHP versions are the lowest and the highest that Kirby and all plugins support. Change them
+# here, not in the websites.
 
 on:
   workflow_call:
     inputs:
       php:
-        description: PHP version for verification and the deploy bundle
+        description: Lowest supported PHP version, for verification and the deploy bundle
         type: string
         default: '8.3'
       php-extra:
-        description: Additional PHP version that runs composer verify again
+        description: Highest supported PHP version, runs composer verify again
         type: string
-        default: ''
+        default: '8.5'
       bundle:
         description: Build the deploy bundle after verification on the default branch
         type: boolean

@@ -56,19 +56,20 @@ jobs:
       contents: write
       pull-requests: write
     with:
-      php-extra: '8.4'
       bundle: ${{ vars.DEPLOY_ENABLED == 'true' }}
     secrets: inherit
 ```
 
 The website workflow runs `pnpm verify` and `composer verify`.
 
-| Input              | Default | Purpose                                                |
-| ------------------ | ------- | ------------------------------------------------------ |
-| `php`              | `8.3`   | PHP version for verification and packaging             |
-| `php-extra`        | Empty   | Additional PHP version for Composer verification       |
-| `bundle`           | `false` | Allow packaging on the default branch                  |
-| `dependabot-minor` | `true`  | Allow eligible stable minor updates as well as patches |
+| Input              | Default | Purpose                                                             |
+| ------------------ | ------- | ------------------------------------------------------------------- |
+| `php`              | `8.3`   | Lowest supported PHP version, for verification and packaging        |
+| `php-extra`        | `8.5`   | Highest supported PHP version, runs the Composer verification again |
+| `bundle`           | `false` | Allow packaging on the default branch                               |
+| `dependabot-minor` | `true`  | Allow eligible stable minor updates as well as patches              |
+
+Websites don't set the PHP versions themselves. When Kirby and all plugins support a newer version, change the defaults here. In December 2026, Kirby 6 allows 8.3 to 8.6, but Alter and Kirby Stats stop at 8.5.
 
 | Event                                                | When does the job upload a bundle?                                                                                                   |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -77,7 +78,7 @@ The website workflow runs `pnpm verify` and `composer verify`.
 | Default-branch manual dispatch with bundling enabled | Packages the current revision when the dispatch has no previous commit to compare                                                    |
 | Bundling disabled                                    | Verification only for every event                                                                                                    |
 
-The `bundle` output is true after the `deploy-htdocs` upload succeeds. The website caller uses this output to start its **Staging** job. Check the server receipt before starting client review. See the [website workflow](.github/workflows/kirby-site.yml) and the [deployment runbook](https://github.com/grommasdietz/kirby-deploy/blob/v1/docs/runbook.md). Set `ENABLE_CRITICAL_CSS` and `CRITICAL_CSS_BASE_URL` when the site needs critical CSS.
+The `bundle` output is true after the `deploy-htdocs` upload succeeds. The website uses this output to start its **Staging** job, see [Deployment](https://github.com/grommasdietz/gd-base/blob/main/docs/website/operation.md#deployment) in gd-base. Set `ENABLE_CRITICAL_CSS` and `CRITICAL_CSS_BASE_URL` when the site needs critical CSS.
 
 ## Shared behavior
 
