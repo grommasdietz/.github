@@ -40,7 +40,7 @@ runs:
         sudo apt-get update -q
         sudo apt-get install -y -q "${packages[@]}"
 
-    - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+    - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
       with:
         php-version: ${{ inputs.php }}
         extensions: ${{ inputs.extensions }}
@@ -80,7 +80,7 @@ runs:
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       if: inputs.node == 'true' && hashFiles('package.json') != ''
 
-    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
       if: inputs.node == 'true' && hashFiles('package.json') != ''
       with:
         node-version-file: ${{ hashFiles('.node-version') != '' && '.node-version' || '' }}
