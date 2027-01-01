@@ -47,7 +47,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: grommasdietz/.github/actions/setup@765303529d186f9c01d2d4881eb7a85b8ec2d398
+      - uses: grommasdietz/.github/actions/setup@ca416194660f66cf75f80b4a4a848d68f4e51a04
         with:
           php: ${{ inputs.php }}
           composer-token: ${{ secrets.GH_COMPOSER_TOKEN }}
@@ -55,11 +55,11 @@ jobs:
         run: pnpm verify
       - name: composer verify
         run: composer verify
-      - uses: grommasdietz/.github/actions/commitlint@765303529d186f9c01d2d4881eb7a85b8ec2d398
+      - uses: grommasdietz/.github/actions/commitlint@ca416194660f66cf75f80b4a4a848d68f4e51a04
       - name: Validate workflows
         run: docker run --rm --network none --volume "$PWD:/repo:ro" --workdir /repo rhysd/actionlint:1.7.12 -color
 
-      - uses: grommasdietz/.github/actions/setup@765303529d186f9c01d2d4881eb7a85b8ec2d398
+      - uses: grommasdietz/.github/actions/setup@ca416194660f66cf75f80b4a4a848d68f4e51a04
         if: inputs.php-extra != ''
         with:
           php: ${{ inputs.php-extra }}
@@ -85,7 +85,7 @@ jobs:
           else
             echo "needed=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: grommasdietz/.github/actions/setup@765303529d186f9c01d2d4881eb7a85b8ec2d398
+      - uses: grommasdietz/.github/actions/setup@ca416194660f66cf75f80b4a4a848d68f4e51a04
         if: steps.deploy.outputs.needed == 'true' && inputs.php-extra != ''
         with:
           php: ${{ inputs.php }}
@@ -139,6 +139,6 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: grommasdietz/.github/actions/dependabot-merge@765303529d186f9c01d2d4881eb7a85b8ec2d398
+      - uses: grommasdietz/.github/actions/dependabot-merge@ca416194660f66cf75f80b4a4a848d68f4e51a04
         with:
           minor: ${{ inputs.dependabot-minor }}
